@@ -19,7 +19,7 @@ export async function GetFollows({ after = '' }: { after?: string }): Promise<Re
     url.searchParams.set('after', after);
   }
 
-  url.searchParams.set('first', '100');
+  url.searchParams.set('first', '2');
 
   const res = await fetch(url.toString(), {
     headers: {

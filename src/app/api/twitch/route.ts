@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 
 import { refreshTwitchAccessToken } from '@/lib/refreshToken';
-import { FollowsResponseSchema, UsersResponseSchema } from '@/types';
+import { Follows, FollowsResponseSchema, User, UsersResponseSchema } from '@/types';
 
 const TWITCH_API_BASE = 'https://api.twitch.tv/helix';
 
@@ -92,58 +92,72 @@ export const GET = async (req: NextRequest): Promise<NextResponse> => {
     const first = searchParams.get('first');
     const after = searchParams.get('after');
 
-    const followsUrl = new URL(`${TWITCH_API_BASE}/channels/followed`);
-    // const url = new URL('https://api.twitch.tv/helix/streams/followed'); // 配信中のチャンネル一覧
-    followsUrl.searchParams.set('user_id', loginUserId);
-    if (first != null) followsUrl.searchParams.set('first', String(Math.min(parseInt(first), 100)));
-    if (after != null) followsUrl.searchParams.set('after', after);
+    const allFollows: Follows[] = [];
+    let cursor: string | undefined = after ?? undefined;
 
-    let followsRes = await twitchFetch(followsUrl, accessToken);
+    do {
+      const followsUrl = new URL(`${TWITCH_API_BASE}/channels/followed`);
 
-    if (followsRes.status === 401 && refreshToken != null) {
-      try {
-        const refreshed = await refreshTwitchAccessToken(refreshToken);
-        accessToken = refreshed.access_token;
-        followsRes = await twitchFetch(followsUrl, accessToken);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        return NextResponse.json({ ok: false, where: 'refresh-retry', message }, { status: 401 });
+      followsUrl.searchParams.set('user_id', loginUserId);
+      if (first != null)
+        followsUrl.searchParams.set('first', String(Math.min(parseInt(first), 100)));
+      if (cursor != null) followsUrl.searchParams.set('after', cursor);
+
+      let followsRes = await twitchFetch(followsUrl, accessToken);
+
+      if (followsRes.status === 401 && refreshToken != null) {
+        try {
+          const refreshed = await refreshTwitchAccessToken(refreshToken);
+          accessToken = refreshed.access_token;
+          followsRes = await twitchFetch(followsUrl, accessToken);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          return NextResponse.json({ ok: false, where: 'refresh-retry', message }, { status: 401 });
+        }
       }
-    }
 
-    if (!followsRes.ok) {
-      const body = await followsRes.text();
-      const hasRefresh = token.twitchRefreshToken != null ? true : false;
-      const expires = token.twitchAccessTokenExpires;
-      const now = Date.now();
-      const diffMs = expires != null ? expires - now : null;
-      const debug = { now, expires, hasRefresh, diffMs, cookieName };
-      return twitchError('twitch:channels/followed', followsRes, body, debug);
-    }
+      if (!followsRes.ok) {
+        const body = await followsRes.text();
+        const hasRefresh = token.twitchRefreshToken != null ? true : false;
+        const expires = token.twitchAccessTokenExpires;
+        const now = Date.now();
+        const diffMs = expires != null ? expires - now : null;
+        const debug = { now, expires, hasRefresh, diffMs, cookieName };
+        return twitchError('twitch:channels/followed', followsRes, body, debug);
+      }
 
-    const follows = FollowsResponseSchema.parse(await followsRes.json());
+      const follows = FollowsResponseSchema.parse(await followsRes.json());
 
-    if (follows.data.length === 0) {
+      allFollows.push(...follows.data);
+      console.log(cursor);
+      cursor = follows.pagination.cursor;
+    } while (cursor != null);
+
+    if (allFollows.length === 0) {
       return NextResponse.json([], { status: 200 });
     }
 
-    const usersUrl = new URL(`${TWITCH_API_BASE}/users`);
-    for (const f of follows.data) usersUrl.searchParams.append('id', f.broadcaster_id);
+    const allUsers: User[] = [];
 
-    const usersRes = await twitchFetch(usersUrl, accessToken);
-    if (!usersRes.ok) {
-      const body = await usersRes.text();
-      return twitchError('twitch:users', usersRes, body);
+    for (let i = 0; i < allFollows.length; i += 100) {
+      const chunk = allFollows.slice(i, i + 100);
+      const usersUrl = new URL(`${TWITCH_API_BASE}/users`);
+      for (const f of chunk) usersUrl.searchParams.append('id', f.broadcaster_id);
+
+      const usersRes = await twitchFetch(usersUrl, accessToken);
+      if (!usersRes.ok) {
+        const body = await usersRes.text();
+        return twitchError('twitch:users', usersRes, body);
+      }
+      allUsers.push(...UsersResponseSchema.parse(await usersRes.json()).data);
     }
-
-    const users = UsersResponseSchema.parse(await usersRes.json());
 
     /**
      * userのidをキーに、バリューにはそのidのuserのデータいろいろを持つようなMapオブジェクト
      */
-    const userById = new Map(users.data.map((u) => [u.id, u] as const));
+    const userById = new Map(allUsers.map((u) => [u.id, u] as const));
 
-    const data = follows.data
+    const data = allFollows
       .map((f) => {
         const u = userById.get(f.broadcaster_id);
         if (!u) return;

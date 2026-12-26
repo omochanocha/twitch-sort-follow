@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 
-import { refreshTwitchAccessToken } from '@/lib/refreshToken';
 import { Follows, FollowsResponseSchema, User, UsersResponseSchema } from '@/types';
 
 const TWITCH_API_BASE = 'https://api.twitch.tv/helix';
@@ -51,31 +50,8 @@ export const GET = async (req: NextRequest): Promise<NextResponse> => {
 
     const loginUserId = token.twitchUserId;
 
-    let accessToken = token.twitchAccessToken;
-    let refreshToken = token.twitchRefreshToken;
-    const expires = token.twitchAccessTokenExpires;
-
-    const isExpired = typeof expires !== 'number' || Date.now() >= expires - 60_000;
-
-    if (isExpired) {
-      if (refreshToken == null) {
-        return NextResponse.json(
-          { ok: false, where: 'refresh', reason: 'missing refresh token' },
-          { status: 401 },
-        );
-      }
-
-      try {
-        const refreshed = await refreshTwitchAccessToken(refreshToken);
-        accessToken = refreshed.access_token;
-        if (refreshed.refresh_token != null) {
-          refreshToken = refreshed.refresh_token;
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        return NextResponse.json({ ok: false, where: 'refresh', message }, { status: 401 });
-      }
-    }
+    // 期限切れの更新はjwt callback(auth.ts)だけで行う。ここで更新してもcookieに保存できないため
+    const accessToken = token.twitchAccessToken;
 
     if (loginUserId == null || accessToken == null) {
       return NextResponse.json(
@@ -103,18 +79,7 @@ export const GET = async (req: NextRequest): Promise<NextResponse> => {
         followsUrl.searchParams.set('first', String(Math.min(parseInt(first), 100)));
       if (cursor != null) followsUrl.searchParams.set('after', cursor);
 
-      let followsRes = await twitchFetch(followsUrl, accessToken);
-
-      if (followsRes.status === 401 && refreshToken != null) {
-        try {
-          const refreshed = await refreshTwitchAccessToken(refreshToken);
-          accessToken = refreshed.access_token;
-          followsRes = await twitchFetch(followsUrl, accessToken);
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          return NextResponse.json({ ok: false, where: 'refresh-retry', message }, { status: 401 });
-        }
-      }
+      const followsRes = await twitchFetch(followsUrl, accessToken);
 
       if (!followsRes.ok) {
         const body = await followsRes.text();

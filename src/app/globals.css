@@ -68,12 +68,6 @@
   }
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-noto-sans-jp: var(--font-noto-sans-jp);
-}
-
 body {
   /* color: var(--foreground); */
 

@@ -1,7 +1,7 @@
 import NextAuth from 'next-auth';
 import Twitch from 'next-auth/providers/twitch';
 
-import { TOKEN_REFRESH_BUFFER_MS } from './constants';
+import { SESSION_MAX_AGE_SECONDS, TOKEN_REFRESH_BUFFER_MS } from './constants';
 import { refreshTwitchAccessToken } from './lib/refreshToken';
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -17,7 +17,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   pages: {
     signIn: '/login',
   },
-  session: { strategy: 'jwt' },
+  session: { strategy: 'jwt', maxAge: SESSION_MAX_AGE_SECONDS },
   callbacks: {
     async jwt({ token, account }) {
       if (account?.provider === 'twitch') {

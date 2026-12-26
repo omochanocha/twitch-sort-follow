@@ -9,7 +9,6 @@
     "lint:es": "eslint 'src/app/**/*.{js,jsx,ts,tsx}'",
     "lint:es:fix": "eslint --fix 'src/app/**/*.{js,jsx,ts,tsx}'",
     "lint:style": "stylelint 'src/app/**/*.{css,less,sass,scss}'",
-    "preinstall": "npx typesync || :",
     "prepare": "husky"
   },
   "dependencies": {

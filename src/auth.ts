@@ -55,6 +55,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       // 上のif文に捕まらなかった、つまり期限切れ/間近ならトークンをリフレッシュ
       try {
         const refreshed = await refreshTwitchAccessToken(token['twitchRefreshToken']);
+        if (refreshed == null) {
+          token.twitchError = 'RefreshFailed';
+          return token;
+        }
         token.twitchAccessToken = refreshed.access_token;
         token.twitchAccessTokenExpires = Date.now() + refreshed.expires_in * 1000;
         token.twitchError = undefined;
@@ -62,8 +66,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.twitchRefreshToken = refreshed.refresh_token;
         }
       } catch (err) {
+        // Twitchの一時的な障害ではログアウトさせず、次にセッションを読むときに再試行する
         console.error('Failed to refresh Twitch token', err);
-        token.twitchError = 'RefreshFailed';
       }
 
       // ここで返したtokenが下のsessionの引数のtokenとして使われる

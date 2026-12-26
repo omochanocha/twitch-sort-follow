@@ -7,7 +7,7 @@ export default function Home(): React.JSX.Element {
   return (
     <div className="container mx-auto px-4">
       <Suspense fallback={<CardSkeleton />}>
-        <GetFollows after="" />
+        <GetFollows />
       </Suspense>
     </div>
   );

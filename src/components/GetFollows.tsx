@@ -1,44 +1,31 @@
-import { cookies } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { cookies, headers } from 'next/headers';
+import { getToken } from 'next-auth/jwt';
 
-import { TwitchResponseListSchema } from '@/types';
+import { fetchFollowedChannels } from '@/lib/twitch';
 
-import { API_BASE_URL } from '../constants';
 import { ShowFollowChannel } from './ShowFollowChannel';
 
-export async function GetFollows({ after = '' }: { after?: string }): Promise<React.JSX.Element> {
-  // route handler側でsession情報が取れないのでcookieを渡す
-  const cookieHeader = (await cookies())
+export async function GetFollows(): Promise<React.JSX.Element> {
+  // 本番はhttpsなので、Auth.jsがcookie名に`__Secure-`のプレフィックスを付ける。
+  // cookieが大きいと`.0`, `.1`と分割されるので前方一致で見る
+  const secureCookie = (await cookies())
     .getAll()
-    .map((c) => `${c.name}=${c.value}`)
-    .join('; '); // joinは配列を文字列に変換する、その際引数に区切り文字を指定することができる(https://qiita.com/yasu-hoshi/items/f1189fd78e86dd402c6c)
+    .some((c) => c.name.startsWith('__Secure-authjs.session-token'));
 
-  const url = new URL(`${API_BASE_URL}/api/twitch`);
-
-  if (after != null && after !== '') {
-    url.searchParams.set('after', after);
-  }
-
-  url.searchParams.set('first', '2');
-
-  const res = await fetch(url.toString(), {
-    headers: {
-      cookie: cookieHeader,
-    },
+  // アクセストークンはsession(auth())に載せない。/api/auth/session経由でブラウザから読めてしまうため
+  const token = await getToken({
+    req: { headers: await headers() },
+    secret: process.env['NEXTAUTH_SECRET']!,
+    secureCookie,
   });
 
   // ログイン後じゃないとだめ
-  const raw = await res.json();
-
-  if (!res.ok) {
-    // raw.body や raw.reason をログに出す
-    throw new Error(JSON.stringify(raw));
-  }
-  if (raw == null) {
-    notFound();
+  if (token?.twitchUserId == null || token.twitchAccessToken == null) {
+    throw new Error('Missing twitchUserId/twitchAccessToken in session token');
   }
 
-  const response = TwitchResponseListSchema.parse(raw);
+  // tokenはここから先のClient Componentに渡さない（propsはHTMLに埋め込まれてブラウザに届く）
+  const channels = await fetchFollowedChannels(token.twitchUserId, token.twitchAccessToken);
 
-  return <ShowFollowChannel initialData={response} />;
+  return <ShowFollowChannel initialData={channels} />;
 }
